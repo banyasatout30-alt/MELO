@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>متجر الأسلحة</title>
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box;}
+        body{background:linear-gradient(135deg,#0a0a0a,#1a1a2e);font-family:'Segoe UI',sans-serif;min-height:100vh;padding:20px;}
+        .container{max-width:1300px;margin:0 auto;}
+        .header{background:linear-gradient(135deg,#e94560,#0f3460);border-radius:20px;padding:20px;margin-bottom:25px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:15px;}
+        .header h1{color:white;}
+        .search-box{background:rgba(255,255,255,0.15);border-radius:50px;padding:10px 20px;display:flex;gap:10px;}
+        .search-box input{background:transparent;border:none;color:white;outline:none;}
+        .filters{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:25px;}
+        .filter-btn{background:rgba(255,255,255,0.1);border:none;color:white;padding:10px 25px;border-radius:30px;cursor:pointer;}
+        .filter-btn.active,.filter-btn:hover{background:#e94560;}
+        .weapons-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:20px;}
+        .weapon-card{background:rgba(30,30,50,0.95);border-radius:18px;padding:20px;text-align:center;border:1px solid rgba(255,255,255,0.1);cursor:pointer;transition:0.3s;}
+        .weapon-card:hover{transform:translateY(-5px);border-color:#e94560;}
+        .weapon-icon{font-size:50px;}
+        .weapon-name{color:white;font-size:18px;margin:10px 0;}
+        .weapon-type{background:rgba(233,69,96,0.3);color:#e94560;padding:4px 15px;border-radius:20px;font-size:12px;display:inline-block;}
+        .take-btn{background:#e94560;color:white;border:none;padding:10px;border-radius:30px;cursor:pointer;width:100%;margin-top:12px;}
+        .notification{position:fixed;bottom:30px;right:30px;background:#4ecdc4;color:#1a1a2e;padding:12px 25px;border-radius:50px;animation:slideIn 0.3s;}
+        @keyframes slideIn{from{transform:translateX(100%);opacity:0;}to{transform:translateX(0);opacity:1;}}
+        .status{position:fixed;top:20px;right:20px;background:#e94560;color:white;padding:5px 15px;border-radius:20px;font-size:12px;}
+    </style>
+</head>
+<body>
+    <div class="status" id="status">🔌 جاري الاتصال...</div>
+    <div class="container">
+        <div class="header">
+            <h1>🔫 متجر الأسلحة</h1>
+            <div class="search-box"><span>🔍</span><input type="text" id="search" placeholder="بحث..."></div>
+            <div class="stats">📦 <span id="count">0</span> سلاح</div>
+        </div>
+        <div class="filters">
+            <button class="filter-btn active" data-filter="all">🎯 الكل</button>
+            <button class="filter-btn" data-filter="weapon">🔫 أسلحة</button>
+            <button class="filter-btn" data-filter="attachment">🔧 مخازن</button>
+            <button class="filter-btn" data-filter="ammo">📦 ذخائر</button>
+        </div>
+        <div class="weapons-grid" id="grid"></div>
+    </div>
+    <script>
+        let weapons=[], filter='all', search='', ws=null;
+        
+        function connect(){
+            ws=new WebSocket('ws://localhost:9222');
+            ws.onopen=()=>document.getElementById('status').innerHTML='✅ متصل';
+            ws.onclose=()=>{document.getElementById('status').innerHTML='⚠️ غير متصل';setTimeout(connect,3000);};
+            ws.onmessage=e=>{
+                let data=JSON.parse(e.data);
+                if(data.type==='weapons'){weapons=data.data;document.getElementById('count').innerText=weapons.length;render();}
+                else if(data.type==='notification')showMsg(data.message);
+            };
+        }
+        
+        function showMsg(msg){let n=document.createElement('div');n.className='notification';n.innerText=msg;document.body.appendChild(n);setTimeout(()=>n.remove(),2500);}
+        
+        function render(){
+            let filtered=weapons.filter(w=>(filter==='all'||w.type===filter) && (w.label.includes(search)||w.name.includes(search)));
+            let grid=document.getElementById('grid');
+            if(filtered.length===0){grid.innerHTML='<div style="color:white;text-align:center;padding:50px;">❌ لا توجد نتائج</div>';return;}
+            grid.innerHTML='';
+            filtered.forEach(w=>{
+                let icon=w.type==='attachment'?'🔧':(w.type==='ammo'?'📦':'🔫');
+                let typeText={weapon:'سلاح',attachment:'مخزن',ammo:'ذخيرة'}[w.type];
+                let card=document.createElement('div');
+                card.className='weapon-card';
+                card.innerHTML=`<div class="weapon-icon">${icon}</div>
+                    <div class="weapon-name">${w.label}</div>
+                    <span class="weapon-type">${typeText}</span>
+                    <button class="take-btn" data-name="${w.name}" data-label="${w.label}" data-type="${w.type}">🎁 أخذ</button>`;
+                grid.appendChild(card);
+            });
+            document.querySelectorAll('.take-btn').forEach(btn=>{
+                btn.onclick=e=>{
+                    e.stopPropagation();
+                    if(ws&&ws.readyState===WebSocket.OPEN){
+                        ws.send(JSON.stringify({type:'take',weapon:{name:btn.dataset.name,label:btn.dataset.label,type:btn.dataset.type}}));
+                        showMsg('✅ تم إرسال: '+btn.dataset.label);
+                    }else showMsg('❌ غير متصل');
+                };
+            });
+        }
+        
+        document.getElementById('search').oninput=e=>{search=e.target.value;render();};
+        document.querySelectorAll('.filter-btn').forEach(btn=>{
+            btn.onclick=function(){
+                document.querySelectorAll('.filter-btn').forEach(b=>b.classList.remove('active'));
+                this.classList.add('active');
+                filter=this.dataset.filter;
+                render();
+            };
+        });
+        connect();
+    </script>
+</body>
+</html>
